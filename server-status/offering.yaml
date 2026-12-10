@@ -1,0 +1,11 @@
+schemaVersion: 1
+id: server-status
+name: Server Status
+description: Read-only host status and health information.
+category: status
+version: "1.0.0"
+tags:
+  - status
+  - health
+runbooks:
+  - runbooks/status.yaml
