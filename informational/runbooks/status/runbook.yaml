@@ -1,0 +1,17 @@
+schemaVersion: 1
+id: status
+name: Collect server status
+description: Runs read-only inspection commands and reports basic host facts.
+tasks:
+  - id: host-info
+    name: Host information
+    type: ssh
+    command: uname -a && head -n 5 /etc/os-release
+    assert:
+      exitCode: 0
+  - id: disk-usage
+    name: Disk usage
+    type: ssh
+    command: df -h /
+    assert:
+      exitCode: 0

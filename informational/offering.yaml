@@ -1,0 +1,9 @@
+schemaVersion: 1
+id: informational
+name: Informational
+description: Status and health information.
+category: status
+version: "1.0.0"
+tags:
+  - status
+  - health
