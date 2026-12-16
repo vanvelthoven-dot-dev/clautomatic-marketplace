@@ -1,0 +1,9 @@
+schemaVersion: 1
+id: nginx
+name: Basic NGINX
+description: Install NGINX on an Ubuntu host and verify its local HTTP response.
+category: application
+version: "1.0.0"
+tags:
+  - ubuntu
+  - nginx
