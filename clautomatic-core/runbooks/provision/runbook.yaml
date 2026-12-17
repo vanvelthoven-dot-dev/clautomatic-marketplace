@@ -1,12 +1,11 @@
 schemaVersion: 1
 id: provision
-name: Provision SSH key access
+name: Base system provisioning
 description: >-
-  Creates the admin group, creates every user listed in the vault secret
-  `ssh_users` (one `username public-key` per line) as a member of the admin
-  group with their public key installed, grants the group sudo via a validated
-  sudoers drop-in, and hardens SSHD to key-only access with root login
-  disabled. All steps are idempotent and safe to rerun.
+  Provisions a fresh VPS for SSH key-only access. Creates an `admin` group with
+  sudo rights, creates every vault user in that group with their public key
+  installed in authorized_keys, and configures SSHD to disable root login and
+  password authentication while allowing key-based login for all users.
 category: provisioning
 tasks:
   - id: preflight-os

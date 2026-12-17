@@ -1,0 +1,13 @@
+schemaVersion: 1
+id: clautomatic-core
+name: Clautomatic provisioning of core system
+description: >-
+  Provisions a fresh VPS with core clautomatic requirements.
+category: provisioning
+version: "1.0.0"
+tags:
+  - vps
+  - ssh
+  - hardening
+  - users
+  - sudo
