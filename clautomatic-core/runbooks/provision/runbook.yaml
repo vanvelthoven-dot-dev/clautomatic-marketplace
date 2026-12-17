@@ -8,151 +8,175 @@ description: >-
   password authentication while allowing key-based login for all users.
 category: provisioning
 tasks:
-  - id: preflight-os
-    name: Check the target is Ubuntu or Debian
-    type: ssh
-    command: . /etc/os-release && { test "$ID" = ubuntu || test "$ID" = debian; }
-    assert:
-      exitCode: 0
-
-  - id: preflight-sudo
-    name: Check noninteractive sudo
-    type: ssh
-    command: sudo -n true
-    assert:
-      exitCode: 0
-
-  - id: preflight-sshd
-    name: Check sshd and the sshd_config.d include
-    type: ssh
-    command: command -v sshd >/dev/null 2>&1 && grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/' /etc/ssh/sshd_config && test -d /etc/ssh/sshd_config.d
-    assert:
-      exitCode: 0
-
-  - id: preflight-sudoers-d
-    name: Check the sudoers drop-in directory
-    type: ssh
-    command: test -d /etc/sudoers.d
-    assert:
-      exitCode: 0
-
-  - id: create-admin-group
-    name: Create the admin group if missing
-    type: ssh
-    command: sudo -n /bin/sh -c 'getent group admin >/dev/null 2>&1 || groupadd admin'
-    assert:
-      exitCode: 0
-
-  - id: upload-users-list
-    name: Render the vault user list onto the host
-    type: template
-    source: templates/ssh-users.list.tmpl
-    destination: /tmp/clautomatic-ssh-users.list
-    mode: "0600"
-    timeoutMs: 60000
-
-  - id: upload-provision-script
-    name: Upload the user provisioning script
-    type: template
-    source: templates/provision-users.sh.tmpl
-    destination: /tmp/clautomatic-provision-users.sh
-    mode: "0700"
-    timeoutMs: 60000
-
-  - id: provision-users
-    name: Create vault users in admin group and install their public keys
-    type: ssh
-    command: sudo -n /bin/sh /tmp/clautomatic-provision-users.sh /tmp/clautomatic-ssh-users.list admin
-    assert:
-      exitCode: 0
-    timeoutMs: 300000
-
-  - id: upload-sudoers
-    name: Render the admin sudoers file
-    type: template
-    source: templates/admin-sudoers.tmpl
-    destination: /tmp/clautomatic-admin-sudoers
-    mode: "0440"
-    timeoutMs: 60000
-
-  - id: install-sudoers
-    name: Validate and install the admin sudoers drop-in
-    type: ssh
-    command: >-
-      sudo -n visudo -c -f /tmp/clautomatic-admin-sudoers
-      && sudo -n install -o root -g root -m 0440 /tmp/clautomatic-admin-sudoers /etc/sudoers.d/90-clautomatic-admin
-      && sudo -n visudo -c
-    assert:
-      exitCode: 0
-    rollback:
-      - id: remove-sudoers
-        name: Remove the admin sudoers drop-in
+  - id: preflight
+    name: Preflight checks
+    type: required
+    tasks:
+      - id: preflight-os
+        name: Check the target is Ubuntu or Debian
         type: ssh
-        command: sudo -n rm -f /etc/sudoers.d/90-clautomatic-admin
+        command: . /etc/os-release && { test "$ID" = ubuntu || test "$ID" = debian; }
+        assert:
+          exitCode: 0
 
-  - id: upload-sshd-hardening
-    name: Render the SSHD hardening drop-in
-    type: template
-    source: templates/sshd-hardening.conf.tmpl
-    destination: /tmp/clautomatic-sshd-hardening.conf
-    mode: "0644"
-    timeoutMs: 60000
+      - id: preflight-sudo
+        name: Check noninteractive sudo
+        type: ssh
+        command: sudo -n true
+        assert:
+          exitCode: 0
 
-  - id: apply-sshd-hardening
-    name: Validate, install and reload the SSHD hardening drop-in
-    type: ssh
-    command: >-
-      sudo -n sshd -t -f /tmp/clautomatic-sshd-hardening.conf
-      && sudo -n install -o root -g root -m 0644 /tmp/clautomatic-sshd-hardening.conf /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf
-      && sudo -n sshd -t
-      && (sudo -n systemctl reload ssh || sudo -n systemctl reload sshd || sudo -n service ssh reload)
-    assert:
-      exitCode: 0
-    timeoutMs: 120000
-    rollback:
-      - id: remove-sshd-hardening
-        name: Remove the SSHD hardening drop-in and reload sshd
+      - id: preflight-sshd
+        name: Check sshd and the sshd_config.d include
+        type: ssh
+        command: command -v sshd >/dev/null 2>&1 && grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config.d/' /etc/ssh/sshd_config && test -d /etc/ssh/sshd_config.d
+        assert:
+          exitCode: 0
+
+      - id: preflight-sudoers-d
+        name: Check the sudoers drop-in directory
+        type: ssh
+        command: test -d /etc/sudoers.d
+        assert:
+          exitCode: 0
+
+  - id: user-provisioning
+    name: Provision admin users
+    type: logical
+    tasks:
+      - id: create-admin-group
+        name: Create the admin group if missing
+        type: ssh
+        command: sudo -n /bin/sh -c 'getent group admin >/dev/null 2>&1 || groupadd admin'
+        assert:
+          exitCode: 0
+
+      - id: upload-users-list
+        name: Render the vault user list onto the host
+        type: template
+        source: templates/ssh-users.list.tmpl
+        destination: /tmp/clautomatic-ssh-users.list
+        mode: "0600"
+        timeoutMs: 60000
+
+      - id: upload-provision-script
+        name: Upload the user provisioning script
+        type: template
+        source: templates/provision-users.sh.tmpl
+        destination: /tmp/clautomatic-provision-users.sh
+        mode: "0700"
+        timeoutMs: 60000
+
+      - id: provision-users
+        name: Create vault users in admin group and install their public keys
+        type: ssh
+        command: sudo -n /bin/sh /tmp/clautomatic-provision-users.sh /tmp/clautomatic-ssh-users.list admin
+        assert:
+          exitCode: 0
+        timeoutMs: 300000
+
+  - id: sudoers-setup
+    name: Configure admin sudo access
+    type: logical
+    tasks:
+      - id: upload-sudoers
+        name: Render the admin sudoers file
+        type: template
+        source: templates/admin-sudoers.tmpl
+        destination: /tmp/clautomatic-admin-sudoers
+        mode: "0440"
+        timeoutMs: 60000
+
+      - id: install-sudoers
+        name: Validate and install the admin sudoers drop-in
         type: ssh
         command: >-
-          sudo -n rm -f /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf;
-          sudo -n systemctl reload ssh 2>/dev/null || sudo -n systemctl reload sshd 2>/dev/null || sudo -n service ssh reload 2>/dev/null || true
+          sudo -n visudo -c -f /tmp/clautomatic-admin-sudoers
+          && sudo -n install -o root -g root -m 0440 /tmp/clautomatic-admin-sudoers /etc/sudoers.d/90-clautomatic-admin
+          && sudo -n visudo -c
+        assert:
+          exitCode: 0
+        rollback:
+          - id: remove-sudoers
+            name: Remove the admin sudoers drop-in
+            type: ssh
+            command: sudo -n rm -f /etc/sudoers.d/90-clautomatic-admin
 
-  - id: verify-sshd
-    name: Verify effective SSHD settings
-    type: ssh
-    command: >-
-      sudo -n sshd -T | grep -qx 'permitrootlogin no'
-      && sudo -n sshd -T | grep -qx 'pubkeyauthentication yes'
-      && sudo -n sshd -T | grep -qx 'passwordauthentication no'
-      && sudo -n sshd -T | grep -qx 'kbdinteractiveauthentication no'
-    assert:
-      exitCode: 0
+  - id: sshd-hardening
+    name: Harden SSH access
+    type: logical
+    tasks:
+      - id: upload-sshd-hardening
+        name: Render the SSHD hardening drop-in
+        type: template
+        source: templates/sshd-hardening.conf.tmpl
+        destination: /tmp/clautomatic-sshd-hardening.conf
+        mode: "0644"
+        timeoutMs: 60000
 
-  - id: verify-users
-    name: Verify users exist, are in admin, and have authorized keys
-    type: ssh
-    command: >-
-      sudo -n /bin/sh -c 'while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in ""|"#"*) continue ;; esac;
-      user=${line%% *};
-      id "$user" >/dev/null 2>&1;
-      getent group admin | grep -qw "$user";
-      home=$(getent passwd "$user" | cut -d: -f6);
-      test -s "$home/.ssh/authorized_keys";
-      done < /tmp/clautomatic-ssh-users.list'
-    assert:
-      exitCode: 0
+      - id: apply-sshd-hardening
+        name: Validate, install and reload the SSHD hardening drop-in
+        type: ssh
+        command: >-
+          sudo -n sshd -t -f /tmp/clautomatic-sshd-hardening.conf
+          && sudo -n install -o root -g root -m 0644 /tmp/clautomatic-sshd-hardening.conf /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf
+          && sudo -n sshd -t
+          && (sudo -n systemctl reload ssh || sudo -n systemctl reload sshd || sudo -n service ssh reload)
+        assert:
+          exitCode: 0
+        timeoutMs: 120000
+        rollback:
+          - id: remove-sshd-hardening
+            name: Remove the SSHD hardening drop-in and reload sshd
+            type: ssh
+            command: >-
+              sudo -n rm -f /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf;
+              sudo -n systemctl reload ssh 2>/dev/null || sudo -n systemctl reload sshd 2>/dev/null || sudo -n service ssh reload 2>/dev/null || true
 
-  - id: verify-sudoers
-    name: Verify the admin sudoers drop-in
-    type: ssh
-    command: sudo -n visudo -c && sudo -n grep -qxF '%admin ALL=(ALL:ALL) ALL' /etc/sudoers.d/90-clautomatic-admin
-    assert:
-      exitCode: 0
+  - id: verification
+    name: Verify provisioning
+    type: required
+    tasks:
+      - id: verify-sshd
+        name: Verify effective SSHD settings
+        type: ssh
+        command: >-
+          sudo -n sshd -T | grep -qx 'permitrootlogin no'
+          && sudo -n sshd -T | grep -qx 'pubkeyauthentication yes'
+          && sudo -n sshd -T | grep -qx 'passwordauthentication no'
+          && sudo -n sshd -T | grep -qx 'kbdinteractiveauthentication no'
+        assert:
+          exitCode: 0
 
-  - id: cleanup-temp
-    name: Remove temporary files from the host
-    type: ssh
-    command: rm -f /tmp/clautomatic-ssh-users.list /tmp/clautomatic-provision-users.sh /tmp/clautomatic-admin-sudoers /tmp/clautomatic-sshd-hardening.conf
-    assert:
-      exitCode: 0
+      - id: verify-users
+        name: Verify users exist, are in admin, and have authorized keys
+        type: ssh
+        command: >-
+          sudo -n /bin/sh -c 'while IFS= read -r line || [ -n "$line" ]; do
+          case "$line" in ""|"#"*) continue ;; esac;
+          user=${line%% *};
+          id "$user" >/dev/null 2>&1;
+          getent group admin | grep -qw "$user";
+          home=$(getent passwd "$user" | cut -d: -f6);
+          test -s "$home/.ssh/authorized_keys";
+          done < /tmp/clautomatic-ssh-users.list'
+        assert:
+          exitCode: 0
+
+      - id: verify-sudoers
+        name: Verify the admin sudoers drop-in
+        type: ssh
+        command: sudo -n visudo -c && sudo -n grep -qxF '%admin ALL=(ALL:ALL) ALL' /etc/sudoers.d/90-clautomatic-admin
+        assert:
+          exitCode: 0
+
+  - id: cleanup
+    name: Clean up temporary files
+    type: required
+    tasks:
+      - id: cleanup-temp
+        name: Remove temporary files from the host
+        type: ssh
+        command: rm -f /tmp/clautomatic-ssh-users.list /tmp/clautomatic-provision-users.sh /tmp/clautomatic-admin-sudoers /tmp/clautomatic-sshd-hardening.conf
+        assert:
+          exitCode: 0
