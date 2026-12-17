@@ -1,0 +1,62 @@
+schemaVersion: 1
+id: failure-output-check
+name: Demonstrate output-text assertion failure
+description: >-
+  This isolated scenario succeeds by default. Set trigger_output_failure to
+  true to write a temporary file and deliberately fail a stdoutContains check
+  while the SSH command itself exits successfully.
+category: status
+inputs:
+  - name: trigger_output_failure
+    type: boolean
+    description: Set true to opt into the intentional output assertion failure.
+    required: false
+    sensitive: false
+    default: false
+tasks:
+  - id: output-failure-group
+    name: Output assertion failure group
+    type: logical
+    enabled: true
+    tasks:
+      - id: intentional-output-assertion-failure
+        name: Return successful SSH status with deliberately unexpected output
+        type: ssh
+        enabled: true
+        when:
+          var: trigger_output_failure
+          truthy: true
+        command: |
+          printf 'actual=ok\n' > /tmp/clautomatic-demo-output-check.txt
+          printf 'actual=ok\n'
+        assert:
+          exitCode: 0
+          stdoutContains: expected=present
+        rollback:
+          id: rollback-output-check-file
+          name: Remove the temporary output-check file
+          type: ssh
+          command: rm -f /tmp/clautomatic-demo-output-check.txt
+    finally:
+      - id: output-failure-group-finally
+        name: Show that the group finalizer runs after assertion failure
+        type: ssh
+        enabled: true
+        command: printf 'output-failure-group-finally-ran\n'
+        assert:
+          exitCode: 0
+          stdoutContains: output-failure-group-finally-ran
+onFailure:
+  - id: output-failure-on-failure-notice
+    name: Report that output assertion rollback handling was entered
+    type: ssh
+    command: printf 'output-failure-onFailure-ran\n'
+finally:
+  - id: output-failure-final-cleanup
+    name: Remove the temporary output-check file
+    type: ssh
+    enabled: true
+    command: rm -f /tmp/clautomatic-demo-output-check.txt
+    assert:
+      exitCode: 0
+      stderrEmpty: true

@@ -1,0 +1,2 @@
+This informational file was uploaded by the clautomatic-demo happy-path runbook.
+It contains no credentials and is safe to remove after the demonstration.

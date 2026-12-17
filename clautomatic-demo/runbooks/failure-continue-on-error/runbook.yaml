@@ -1,0 +1,45 @@
+schemaVersion: 1
+id: failure-continue-on-error
+name: Demonstrate continue-on-error behavior
+description: >-
+  This isolated scenario succeeds by default. Set demonstrate_continue_failure
+  to true to run an SSH task that fails but is configured to continue; the next
+  task will still execute and the run will report the task failure.
+category: status
+inputs:
+  - name: demonstrate_continue_failure
+    type: boolean
+    description: Set true to opt into a non-zero task that does not stop later tasks.
+    required: false
+    sensitive: false
+    default: false
+tasks:
+  - id: intentional-continuable-failure
+    name: Fail one task but continue the run
+    type: ssh
+    enabled: true
+    when:
+      var: demonstrate_continue_failure
+      equals: true
+    command: printf 'intentional-continued-error\n' >&2; exit 7
+    assert:
+      exitCode: 0
+      stderrEmpty: false
+    continueOnError: true
+  - id: continued-follow-up
+    name: Confirm that the following task still executes
+    type: ssh
+    enabled: true
+    command: printf 'continue-on-error-follow-up-ran\n'
+    assert:
+      exitCode: 0
+      stdoutContains: continue-on-error-follow-up-ran
+finally:
+  - id: continue-on-error-final-notice
+    name: Mark completion of the runbook finalizer
+    type: ssh
+    enabled: true
+    command: printf 'continue-on-error-finally-ran\n'
+    assert:
+      exitCode: 0
+      stdoutContains: continue-on-error-finally-ran

@@ -1,0 +1,209 @@
+schemaVersion: 1
+id: happy-path
+name: Run the safe capability tour
+description: >-
+  Collects basic Unix host facts, renders and transfers temporary report files,
+  checks task output, and removes its named remote temporary files. Run one
+  instance at a time on a host because the demonstration uses fixed /tmp paths.
+category: status
+inputs:
+  - name: demo_label
+    type: string
+    description: A label included as plain text in the rendered report.
+    required: true
+    sensitive: false
+    default: clautomatic-demo
+  - name: sample_count
+    type: number
+    description: A numeric example included in the rendered report.
+    required: false
+    sensitive: false
+    default: 3
+  - name: include_optional_probe
+    type: boolean
+    description: When true, run the optional upload and input-guarded inspection.
+    required: false
+    sensitive: false
+    default: true
+  - name: sensitive_sample
+    type: string
+    description: Optional sensitive-input example; this value is never sent to the host or rendered.
+    required: false
+    sensitive: true
+tasks:
+  - id: collect-host-facts
+    name: Collect hostname and kernel facts
+    type: ssh
+    enabled: true
+    cwd: /
+    env:
+      DEMO_LABEL: "{{ var.demo_label }}"
+    timeoutMs: 20000
+    command: |
+      printf 'DEMO_LABEL=%s\n' "$DEMO_LABEL"
+      printf 'HOSTNAME=%s\n' "$(hostname)"
+      printf 'KERNEL=%s\n' "$(uname -srm)"
+    assert:
+      exitCode:
+        - 0
+      stdoutContains: KERNEL=
+      stdoutNotContains: __not_expected__
+      stdoutMatches: HOSTNAME=.+
+      stderrEmpty: true
+    register: host_facts
+  - id: collect-filesystem-facts
+    name: Read filesystem usage
+    type: ssh
+    command: df -h /
+    timeoutMs: 20000
+    assert:
+      exitCode: 0
+      stdoutContains: /
+      stderrEmpty: true
+  - id: transfer-demo-bundle
+    name: Demonstrate bundle tasks
+    type: bundle
+    enabled: true
+    tasks:
+      - id: render-host-report
+        name: Render a report from inputs and registered host facts
+        type: template
+        enabled: true
+        source: templates/host-report.tmpl
+        destination: /tmp/clautomatic-demo-report.txt
+        mode: "0600"
+        timeoutMs: 20000
+        assert:
+          transferred: true
+        register: rendered_report
+        rollback:
+          - id: rollback-rendered-report
+            name: Remove rendered report if a later task fails
+            type: ssh
+            command: rm -f /tmp/clautomatic-demo-report.txt
+      - id: upload-demo-note
+        name: Upload a static informational note
+        type: upload
+        enabled: true
+        when:
+          var: include_optional_probe
+          truthy: true
+        source: templates/upload-note.txt
+        destination: /tmp/clautomatic-demo-upload.txt
+        mode: "0600"
+        timeoutMs: 20000
+        assert:
+          transferred: true
+      - id: demonstrate-unless-command-guard
+        name: Skip a task when the report already exists
+        type: ssh
+        unless:
+          command: test -f /tmp/clautomatic-demo-report.txt && printf 'report-already-rendered\n'
+          exitCode: 0
+          stdoutContains: report-already-rendered
+        command: printf 'report-was-not-rendered\n'
+        assert:
+          exitCode: 0
+          stdoutContains: report-was-not-rendered
+  - id: logical-inspection-group
+    name: Demonstrate logical inspection and expression guards
+    type: logical
+    enabled: true
+    tasks:
+      - id: demonstrate-when-command-guard
+        name: Run after a read-only command probe matches
+        type: ssh
+        when:
+          command: printf 'demo-shell-probe-ok\n'
+          exitCode: 0
+          stdoutContains: demo-shell-probe-ok
+        command: printf 'when-command-probe-ran\n'
+        assert:
+          exitCode: 0
+          stdoutContains: when-command-probe-ran
+      - id: demonstrate-unless-expression-guard
+        name: Run unless the optional probe input is false
+        type: ssh
+        unless:
+          var: include_optional_probe
+          equals: false
+        command: printf 'unless-expression-allowed-task\n'
+        assert:
+          exitCode: 0
+          stdoutContains: unless-expression-allowed-task
+      - id: verify-rendered-report
+        name: Check report contents on the host
+        type: ssh
+        command: printf 'report-content:\n'; cat /tmp/clautomatic-demo-report.txt
+        assert:
+          exitCode: 0
+          stdoutContains: "Demo report:"
+          stdoutNotContains: __not_expected__
+          stderrEmpty: true
+    finally:
+      - id: logical-group-finish
+        name: Mark completion of the logical group
+        type: ssh
+        enabled: true
+        command: printf 'logical-group-finally-ran\n'
+        assert:
+          exitCode: 0
+          stdoutContains: logical-group-finally-ran
+  - id: required-transfer-group
+    name: Demonstrate a required download and group cleanup
+    type: required
+    enabled: true
+    tasks:
+      - id: download-rendered-report
+        name: Download the report as a local run artifact
+        type: download
+        enabled: true
+        source: /tmp/clautomatic-demo-report.txt
+        destination: clautomatic-demo-report.txt
+        timeoutMs: 20000
+        assert:
+          transferred: true
+    finally:
+      - id: required-group-cleanup
+        name: Remove report and upload files from the host
+        type: ssh
+        enabled: true
+        command: rm -f /tmp/clautomatic-demo-report.txt /tmp/clautomatic-demo-upload.txt
+        assert:
+          exitCode: 0
+          stderrEmpty: true
+  - id: choice-inspection-group
+    name: Demonstrate a one-task choice group
+    type: choice
+    enabled: true
+    tasks:
+      - id: selected-choice-inspection
+        name: Selected lightweight kernel check
+        type: ssh
+        enabled: true
+        command: printf 'selected-choice=kernel\n'; uname -s
+        assert:
+          exitCode: 0
+          stdoutContains: selected-choice=kernel
+      - id: unselected-choice-inspection
+        name: Unselected alternate inspection
+        type: ssh
+        enabled: false
+        command: printf 'unselected-choice=alternate\n'
+        assert:
+          exitCode: 0
+          stdoutContains: unselected-choice=alternate
+onFailure:
+  - id: happy-path-failure-notice
+    name: Report that the safe tour failed
+    type: ssh
+    command: printf 'happy-path-onFailure-ran\n'
+finally:
+  - id: happy-path-final-cleanup
+    name: Ensure named remote temporary files are removed
+    type: ssh
+    enabled: true
+    command: rm -f /tmp/clautomatic-demo-report.txt /tmp/clautomatic-demo-upload.txt
+    assert:
+      exitCode: 0
+      stderrEmpty: true

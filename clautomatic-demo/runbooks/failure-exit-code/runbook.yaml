@@ -1,0 +1,76 @@
+schemaVersion: 1
+id: failure-exit-code
+name: Demonstrate exit-code failure and rollback
+description: >-
+  This isolated scenario succeeds by default. Set trigger_exit_failure to true
+  to create a named temporary marker, fail an SSH task with exit code 23, run
+  its rollback, execute onFailure, and always perform final cleanup.
+category: status
+inputs:
+  - name: trigger_exit_failure
+    type: boolean
+    description: Set true to opt into the intentional non-zero exit status.
+    required: false
+    sensitive: false
+    default: false
+tasks:
+  - id: prepare-exit-failure-marker
+    name: Create a temporary marker only for the opted-in scenario
+    type: ssh
+    enabled: true
+    when:
+      var: trigger_exit_failure
+      truthy: true
+    command: printf 'prepared-for-exit-failure\n' > /tmp/clautomatic-demo-exit-failure.txt
+    assert:
+      exitCode: 0
+    rollback:
+      - id: rollback-exit-failure-marker
+        name: Remove the temporary marker during rollback
+        type: ssh
+        command: rm -f /tmp/clautomatic-demo-exit-failure.txt
+  - id: required-exit-failure-group
+    name: Required failure demonstration
+    type: required
+    enabled: true
+    tasks:
+      - id: intentional-exit-code-failure
+        name: Intentionally return exit code 23 when enabled
+        type: ssh
+        enabled: true
+        when:
+          var: trigger_exit_failure
+          equals: true
+        command: printf 'intentional-exit-code-failure\n'; exit 23
+        assert:
+          exitCode: 0
+    finally:
+      - id: exit-failure-group-finally
+        name: Show that the group finalizer runs
+        type: ssh
+        enabled: true
+        command: printf 'exit-failure-group-finally-ran\n'
+        assert:
+          exitCode: 0
+          stdoutContains: exit-failure-group-finally-ran
+  - id: after-exit-failure
+    name: Continue here when failure was not requested
+    type: ssh
+    command: printf 'no-exit-failure-requested\n'
+    assert:
+      exitCode: 0
+      stdoutContains: no-exit-failure-requested
+onFailure:
+  - id: exit-failure-on-failure-notice
+    name: Report that rollback handling was entered
+    type: ssh
+    command: printf 'exit-failure-onFailure-ran\n'
+finally:
+  - id: exit-failure-final-cleanup
+    name: Remove the scenario marker even if the run fails
+    type: ssh
+    enabled: true
+    command: rm -f /tmp/clautomatic-demo-exit-failure.txt
+    assert:
+      exitCode: 0
+      stderrEmpty: true
