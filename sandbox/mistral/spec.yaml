@@ -1,0 +1,28 @@
+schemaVersion: "2"
+kind: mixin
+name: mistral
+displayName: Mistral CLI
+description: Installer for Mistral CLI
+
+permissions:
+  network:
+    allow:
+      - "mistral.ai:443"
+      - "api.mistral.ai:443"
+      - "console.mistral.ai:443"
+      - "chat.mistral.ai:443"
+      - "experiments.mistral.services:443"
+
+credentials:
+  - service: mistral
+    apiKey:
+      name: MISTRAL_API_KEY
+      inject:
+        - domain: api.mistral.ai
+          scheme: bearer
+
+setup:
+  install:
+    - command: "curl -LsSf https://mistral.ai/vibe/install.sh | bash"
+      user: "1000"
+      description: Install the Mistral Vibe CLI

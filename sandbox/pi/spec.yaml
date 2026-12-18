@@ -1,0 +1,48 @@
+schemaVersion: "2"
+kind: sandbox
+name: pi
+displayName: Pi
+description: Pi Agent Harness
+
+sandbox:
+  image: docker/sandbox-templates:shell-docker
+  entrypoint: [ "zsh" ]
+
+agentInstructions:
+  filename: AGENTS.md
+  content: |
+    Must use PNPM
+
+permissions:
+  network:
+    allow:
+      - "download.docker.com:443"
+      - "ports.ubuntu.com"
+      - "pypi.org:443"
+      - "files.pythonhosted.org:443"
+      - "pi.dev:443"
+      - "registry.npmjs.org:443"
+      - "github.com:443"
+      - "*.github.com:443"
+      - "githubusercontent.com:443"
+      - "*.githubusercontent.com:443"
+
+environment:
+  variables:
+    IS_SANDBOX: 1
+    PI_CODING_AGENT_DIR: /home/agent/.pi/agent
+
+setup:
+  install:
+    - command: "sudo apt update && sudo apt install zsh nano wl-clipboard -y"
+      user: "0"
+      description: Install common packages
+    - command: "curl -fsSL https://pi.dev/install.sh | sh"
+      user: "1000"
+      description: Install Pi
+    - command: "sh -c \"$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)\""
+      user: "1000"
+      description: Install Oh My Zsh
+    - command: "npm install -g pnpm"
+      user: "1000"
+      description: Enable pnpm

@@ -1,0 +1,10 @@
+schemaVersion: "2"
+kind: mixin
+name: opencode
+displayName: OpenCode
+description: Setup OpenCode for Pi without installing the CLI
+
+permissions:
+  network:
+    allow:
+      - "opencode.ai:443"

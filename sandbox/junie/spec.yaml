@@ -1,0 +1,26 @@
+schemaVersion: "2"
+kind: mixin
+name: junie
+displayName: junie
+description: The AI coding agent by JetBrains.
+
+permissions:
+  network:
+    allow:
+      - "junie.jetbrains.com"
+      - "api.jetbrains.ai"
+
+credentials:
+  - service: junie
+    apiKey:
+      name: JUNIE_API_KEY
+      proxyManaged: true
+      inject:
+        - domain: junie.jetbrains.com
+          header: Authorization
+          format: Bearer %s
+setup:
+  install:
+    - command: "pi install npm:pi-jetbrains-junie-bridge"
+      user: "1000"
+      description: Install PI plugin for Junie

@@ -1,0 +1,25 @@
+schemaVersion: "2"
+kind: mixin
+name: kilo
+displayName: Kilo
+description: Setup Kilo for Pi without installing the CLI
+
+permissions:
+  network:
+    allow:
+      - "kilo.ai:443"
+      - "api.kilo.ai:443"
+
+credentials:
+  - service: kilo
+    apiKey:
+      name: KILO_API_KEY
+      inject:
+        - domain: api.kilo.ai
+          scheme: bearer
+
+setup:
+  install:
+    - command: "pi install npm:pi-kilocode"
+      user: "1000"
+      description: Install PI plugin for kilo.ai

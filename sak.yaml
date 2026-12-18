@@ -1,0 +1,34 @@
+version: 1
+project:
+  name: clautomatic-marketplace
+source:
+  kind: bundled
+installed:
+  skeletons:
+    - id: minimal
+      version: 1.0.0
+      revision: null
+      date: 2026-12-18
+  documents: []
+  requirements: []
+  skills:
+    required:
+      - sak
+      - ghostwriting
+      - specs
+    additional:
+      - caveman
+      - clautomatic
+      - clean-code
+      - coding-guidelines
+      - grill-me
+      - ponytail
+      - prompt-optimizer
+  integrations:
+    - vibe
+sandbox:
+  configured: true
+  start: sbx run --detach --name <projectname> --kit ./sandbox/skills --kit
+    ./sandbox/kilo --kit ./sandbox/mistral ./sandbox/pi <projectfolder>
+  run: sbx run --name <projectname>
+  stop: sbx stop <projectname>
