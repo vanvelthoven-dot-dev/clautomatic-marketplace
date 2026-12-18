@@ -22,7 +22,8 @@ tasks:
       - id: preflight-sudo
         name: Check noninteractive sudo
         type: ssh
-        command: sudo -n true
+        runAsRoot: true
+        command: 'true'
         assert:
           exitCode: 0
 
