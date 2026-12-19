@@ -7,18 +7,20 @@ description: >-
   command with their password plus a passwordless (NOPASSWD) list of common
   maintenance commands, creates the single account of the loaded
   configuration user (`var.user.name`) with its decrypted password
-  (`var.user_password`) set and its public key installed in
+  (`var.user.password`) set and its public key installed in
   `authorized_keys`, and hardens SSHD (key-only access, no root login).
 category: provisioning
-inputs:
-  - name: user_password
-    type: string
-    required: true
+facts:
+  - name: user.name
+    description: Login name of the loaded configuration user.
+  - name: user.public_key
+    description: Public key of the credential applicable to this Project and Environment kind.
+  - name: user.password
     sensitive: true
     description: >-
-      Decrypted password of the loaded configuration user. Set as the account
-      password on the host. Resolved automatically from the applicable
-      credential; never stored.
+      Decrypted password of the credential applicable to this Project and
+      Environment kind. Provided by the application; set as the account
+      password on the host. Never stored and never shown in output.
 tasks:
   - id: preflight
     name: Preflight checks
@@ -84,7 +86,7 @@ tasks:
         type: ssh
         runAsRoot: true
         env:
-          CLAUTOMATIC_USER_PASSWORD: '{{ var.user_password }}'
+          CLAUTOMATIC_USER_PASSWORD: '{{ var.user.password }}'
         command: printf '%s:%s' '{{ var.user.name }}' "$CLAUTOMATIC_USER_PASSWORD" | chpasswd
         assert:
           exitCode: 0
@@ -100,6 +102,25 @@ tasks:
           && { grep -qxF '{{ var.user.public_key }}' "$home/.ssh/authorized_keys" || printf '%s\n' '{{ var.user.public_key }}' >> "$home/.ssh/authorized_keys"; }
           && chmod 0600 "$home/.ssh/authorized_keys"
           && chown '{{ var.user.name }}:{{ var.user.name }}' "$home/.ssh/authorized_keys"
+        assert:
+          exitCode: 0
+
+      - id: verify-user
+        name: Verify the user exists, is in admin, and has authorized keys
+        type: ssh
+        runAsRoot: true
+        command: >-
+          id '{{ var.user.name }}' >/dev/null 2>&1
+          && getent group admin | grep -qw '{{ var.user.name }}'
+          && test -s "$(getent passwd '{{ var.user.name }}' | cut -d: -f6)/.ssh/authorized_keys"
+        assert:
+          exitCode: 0
+
+      - id: verify-password-set
+        name: Verify the user's password is set (usable, not locked)
+        type: ssh
+        runAsRoot: true
+        command: passwd -S '{{ var.user.name }}' | awk '{print $2}' | grep -qx P
         assert:
           exitCode: 0
 
@@ -131,6 +152,17 @@ tasks:
             type: ssh
             runAsRoot: true
             command: rm -f /etc/sudoers.d/90-clautomatic-admin
+
+      - id: verify-sudoers
+        name: Verify the admin sudoers drop-in (passworded ALL plus NOPASSWD maintenance list)
+        type: ssh
+        runAsRoot: true
+        command: >-
+          visudo -c
+          && grep -qxF '%admin ALL=(ALL:ALL) ALL' /etc/sudoers.d/90-clautomatic-admin
+          && grep -qxF '%admin ALL=(ALL:ALL) NOPASSWD: /usr/bin/systemctl, /usr/sbin/service, /usr/bin/apt, /usr/bin/apt-get, /usr/bin/dpkg, /usr/bin/journalctl, /usr/bin/rsync, /usr/bin/tar, /usr/bin/git, /usr/bin/docker, /usr/sbin/auditctl, /usr/bin/fail2ban-client, /usr/sbin/lynis' /etc/sudoers.d/90-clautomatic-admin
+        assert:
+          exitCode: 0
 
   - id: sshd-hardening
     name: Harden SSH access
@@ -164,40 +196,6 @@ tasks:
             command: >-
               rm -f /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf;
               systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload 2>/dev/null || true
-
-  - id: verification
-    name: Verify provisioning
-    type: required
-    tasks:
-      - id: verify-user
-        name: Verify the user exists, is in admin, and has authorized keys
-        type: ssh
-        runAsRoot: true
-        command: >-
-          id '{{ var.user.name }}' >/dev/null 2>&1
-          && getent group admin | grep -qw '{{ var.user.name }}'
-          && test -s "$(getent passwd '{{ var.user.name }}' | cut -d: -f6)/.ssh/authorized_keys"
-        assert:
-          exitCode: 0
-
-      - id: verify-password-set
-        name: Verify the user's password is set (usable, not locked)
-        type: ssh
-        runAsRoot: true
-        command: passwd -S '{{ var.user.name }}' | awk '{print $2}' | grep -qx P
-        assert:
-          exitCode: 0
-
-      - id: verify-sudoers
-        name: Verify the admin sudoers drop-in (passworded ALL plus NOPASSWD maintenance list)
-        type: ssh
-        runAsRoot: true
-        command: >-
-          visudo -c
-          && grep -qxF '%admin ALL=(ALL:ALL) ALL' /etc/sudoers.d/90-clautomatic-admin
-          && grep -qxF '%admin ALL=(ALL:ALL) NOPASSWD: /usr/bin/systemctl, /usr/sbin/service, /usr/bin/apt, /usr/bin/apt-get, /usr/bin/dpkg, /usr/bin/journalctl, /usr/bin/rsync, /usr/bin/tar, /usr/bin/git, /usr/bin/docker, /usr/sbin/auditctl, /usr/bin/fail2ban-client, /usr/sbin/lynis' /etc/sudoers.d/90-clautomatic-admin
-        assert:
-          exitCode: 0
 
       - id: verify-sshd
         name: Verify effective SSHD settings
