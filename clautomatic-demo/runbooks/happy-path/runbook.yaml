@@ -6,6 +6,7 @@ description: >-
   checks task output, and removes its named remote temporary files. Run one
   instance at a time on a host because the demonstration uses fixed /tmp paths.
 category: status
+required: true
 inputs:
   - name: demo_label
     type: string
