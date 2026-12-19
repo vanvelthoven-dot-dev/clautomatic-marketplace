@@ -1,2 +1,6 @@
-# Managed by clautomatic offering vps-ssh-hardening. Do not edit by hand.
-%admin ALL=(ALL:ALL) NOPASSWD:ALL
+# Managed by clautomatic offering clautomatic-core. Do not edit by hand.
+# Admins may run any command with their password; common server maintenance
+# commands (service control, packages, deploys, backup, audit) are
+# passwordless so runbooks and automation can use them non-interactively.
+%admin ALL=(ALL:ALL) ALL
+%admin ALL=(ALL:ALL) NOPASSWD: /usr/bin/systemctl, /usr/sbin/service, /usr/bin/apt, /usr/bin/apt-get, /usr/bin/dpkg, /usr/bin/journalctl, /usr/bin/rsync, /usr/bin/tar, /usr/bin/git, /usr/bin/docker, /usr/sbin/auditctl, /usr/bin/fail2ban-client, /usr/sbin/lynis

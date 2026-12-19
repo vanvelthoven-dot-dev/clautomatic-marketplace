@@ -2,11 +2,23 @@ schemaVersion: 1
 id: provision
 name: Base system provisioning
 description: >-
-  Provisions a fresh VPS for SSH key-only access. Creates an `admin` group with
-  sudo rights, creates every vault user in that group with their public key
-  installed in authorized_keys, and configures SSHD to disable root login and
-  password authentication while allowing key-based login for all users.
+  Provisions a fresh VPS for the loaded configuration user only (other Vault
+  users are ignored). Creates an `admin` group whose members may run any
+  command with their password plus a passwordless (NOPASSWD) list of common
+  maintenance commands, creates the single account of the loaded
+  configuration user (`var.user.name`) with its decrypted password
+  (`var.user_password`) set and its public key installed in
+  `authorized_keys`, and hardens SSHD (key-only access, no root login).
 category: provisioning
+inputs:
+  - name: user_password
+    type: string
+    required: true
+    sensitive: true
+    description: >-
+      Decrypted password of the loaded configuration user. Set as the account
+      password on the host. Resolved automatically from the applicable
+      credential; never stored.
 tasks:
   - id: preflight
     name: Preflight checks
@@ -37,44 +49,59 @@ tasks:
       - id: preflight-sudoers-d
         name: Check the sudoers drop-in directory
         type: ssh
+        runAsRoot: true
         command: test -d /etc/sudoers.d
         assert:
           exitCode: 0
 
   - id: user-provisioning
-    name: Provision admin users
+    name: Provision the configured user
     type: logical
     tasks:
       - id: create-admin-group
         name: Create the admin group if missing
         type: ssh
-        command: sudo -n /bin/sh -c 'getent group admin >/dev/null 2>&1 || groupadd admin'
+        runAsRoot: true
+        command: getent group admin >/dev/null 2>&1 || groupadd admin
         assert:
           exitCode: 0
 
-      - id: upload-users-list
-        name: Render the vault user list onto the host
-        type: template
-        source: templates/ssh-users.list.tmpl
-        destination: /tmp/clautomatic-ssh-users.list
-        mode: "0600"
-        timeoutMs: 60000
-
-      - id: upload-provision-script
-        name: Upload the user provisioning script
-        type: template
-        source: templates/provision-users.sh.tmpl
-        destination: /tmp/clautomatic-provision-users.sh
-        mode: "0700"
-        timeoutMs: 60000
-
-      - id: provision-users
-        name: Create vault users in admin group and install their public keys
+      - id: create-user
+        name: Create the configured user in the admin group (or add an existing one to it)
         type: ssh
-        command: sudo -n /bin/sh /tmp/clautomatic-provision-users.sh /tmp/clautomatic-ssh-users.list admin
+        runAsRoot: true
+        command: >-
+          if id '{{ var.user.name }}' >/dev/null 2>&1; then
+          usermod -aG admin '{{ var.user.name }}';
+          else
+          useradd -m -s /bin/bash -G admin '{{ var.user.name }}';
+          fi
         assert:
           exitCode: 0
-        timeoutMs: 300000
+
+      - id: set-user-password
+        name: Set the configured user's password from the loaded configuration
+        type: ssh
+        runAsRoot: true
+        env:
+          CLAUTOMATIC_USER_PASSWORD: '{{ var.user_password }}'
+        command: printf '%s:%s' '{{ var.user.name }}' "$CLAUTOMATIC_USER_PASSWORD" | chpasswd
+        assert:
+          exitCode: 0
+
+      - id: install-authorized-key
+        name: Install the configured user's public key in authorized_keys
+        type: ssh
+        runAsRoot: true
+        command: >-
+          home=$(getent passwd '{{ var.user.name }}' | cut -d: -f6)
+          && install -d -m 0700 -o '{{ var.user.name }}' -g '{{ var.user.name }}' "$home/.ssh"
+          && touch "$home/.ssh/authorized_keys"
+          && { grep -qxF '{{ var.user.public_key }}' "$home/.ssh/authorized_keys" || printf '%s\n' '{{ var.user.public_key }}' >> "$home/.ssh/authorized_keys"; }
+          && chmod 0600 "$home/.ssh/authorized_keys"
+          && chown '{{ var.user.name }}:{{ var.user.name }}' "$home/.ssh/authorized_keys"
+        assert:
+          exitCode: 0
 
   - id: sudoers-setup
     name: Configure admin sudo access
@@ -91,17 +118,19 @@ tasks:
       - id: install-sudoers
         name: Validate and install the admin sudoers drop-in
         type: ssh
+        runAsRoot: true
         command: >-
-          sudo -n visudo -c -f /tmp/clautomatic-admin-sudoers
-          && sudo -n install -o root -g root -m 0440 /tmp/clautomatic-admin-sudoers /etc/sudoers.d/90-clautomatic-admin
-          && sudo -n visudo -c
+          visudo -c -f /tmp/clautomatic-admin-sudoers
+          && install -o root -g root -m 0440 /tmp/clautomatic-admin-sudoers /etc/sudoers.d/90-clautomatic-admin
+          && visudo -c
         assert:
           exitCode: 0
         rollback:
           - id: remove-sudoers
             name: Remove the admin sudoers drop-in
             type: ssh
-            command: sudo -n rm -f /etc/sudoers.d/90-clautomatic-admin
+            runAsRoot: true
+            command: rm -f /etc/sudoers.d/90-clautomatic-admin
 
   - id: sshd-hardening
     name: Harden SSH access
@@ -118,11 +147,12 @@ tasks:
       - id: apply-sshd-hardening
         name: Validate, install and reload the SSHD hardening drop-in
         type: ssh
+        runAsRoot: true
         command: >-
-          sudo -n sshd -t -f /tmp/clautomatic-sshd-hardening.conf
-          && sudo -n install -o root -g root -m 0644 /tmp/clautomatic-sshd-hardening.conf /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf
-          && sudo -n sshd -t
-          && (sudo -n systemctl reload ssh || sudo -n systemctl reload sshd || sudo -n service ssh reload)
+          sshd -t -f /tmp/clautomatic-sshd-hardening.conf
+          && install -o root -g root -m 0644 /tmp/clautomatic-sshd-hardening.conf /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf
+          && sshd -t
+          && (systemctl reload ssh || systemctl reload sshd || service ssh reload)
         assert:
           exitCode: 0
         timeoutMs: 120000
@@ -130,44 +160,54 @@ tasks:
           - id: remove-sshd-hardening
             name: Remove the SSHD hardening drop-in and reload sshd
             type: ssh
+            runAsRoot: true
             command: >-
-              sudo -n rm -f /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf;
-              sudo -n systemctl reload ssh 2>/dev/null || sudo -n systemctl reload sshd 2>/dev/null || sudo -n service ssh reload 2>/dev/null || true
+              rm -f /etc/ssh/sshd_config.d/00-clautomatic-hardening.conf;
+              systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload 2>/dev/null || true
 
   - id: verification
     name: Verify provisioning
     type: required
     tasks:
-      - id: verify-sshd
-        name: Verify effective SSHD settings
+      - id: verify-user
+        name: Verify the user exists, is in admin, and has authorized keys
         type: ssh
+        runAsRoot: true
         command: >-
-          sudo -n sshd -T | grep -qx 'permitrootlogin no'
-          && sudo -n sshd -T | grep -qx 'pubkeyauthentication yes'
-          && sudo -n sshd -T | grep -qx 'passwordauthentication no'
-          && sudo -n sshd -T | grep -qx 'kbdinteractiveauthentication no'
+          id '{{ var.user.name }}' >/dev/null 2>&1
+          && getent group admin | grep -qw '{{ var.user.name }}'
+          && test -s "$(getent passwd '{{ var.user.name }}' | cut -d: -f6)/.ssh/authorized_keys"
         assert:
           exitCode: 0
 
-      - id: verify-users
-        name: Verify users exist, are in admin, and have authorized keys
+      - id: verify-password-set
+        name: Verify the user's password is set (usable, not locked)
         type: ssh
-        command: >-
-          sudo -n /bin/sh -c 'while IFS= read -r line || [ -n "$line" ]; do
-          case "$line" in ""|"#"*) continue ;; esac;
-          user=${line%% *};
-          id "$user" >/dev/null 2>&1;
-          getent group admin | grep -qw "$user";
-          home=$(getent passwd "$user" | cut -d: -f6);
-          test -s "$home/.ssh/authorized_keys";
-          done < /tmp/clautomatic-ssh-users.list'
+        runAsRoot: true
+        command: passwd -S '{{ var.user.name }}' | awk '{print $2}' | grep -qx P
         assert:
           exitCode: 0
 
       - id: verify-sudoers
-        name: Verify the admin sudoers drop-in
+        name: Verify the admin sudoers drop-in (passworded ALL plus NOPASSWD maintenance list)
         type: ssh
-        command: sudo -n visudo -c && sudo -n grep -qxF '%admin ALL=(ALL:ALL) ALL' /etc/sudoers.d/90-clautomatic-admin
+        runAsRoot: true
+        command: >-
+          visudo -c
+          && grep -qxF '%admin ALL=(ALL:ALL) ALL' /etc/sudoers.d/90-clautomatic-admin
+          && grep -qxF '%admin ALL=(ALL:ALL) NOPASSWD: /usr/bin/systemctl, /usr/sbin/service, /usr/bin/apt, /usr/bin/apt-get, /usr/bin/dpkg, /usr/bin/journalctl, /usr/bin/rsync, /usr/bin/tar, /usr/bin/git, /usr/bin/docker, /usr/sbin/auditctl, /usr/bin/fail2ban-client, /usr/sbin/lynis' /etc/sudoers.d/90-clautomatic-admin
+        assert:
+          exitCode: 0
+
+      - id: verify-sshd
+        name: Verify effective SSHD settings
+        type: ssh
+        runAsRoot: true
+        command: >-
+          sshd -T | grep -qx 'permitrootlogin no'
+          && sshd -T | grep -qx 'pubkeyauthentication yes'
+          && sshd -T | grep -qx 'passwordauthentication no'
+          && sshd -T | grep -qx 'kbdinteractiveauthentication no'
         assert:
           exitCode: 0
 
@@ -178,6 +218,6 @@ tasks:
       - id: cleanup-temp
         name: Remove temporary files from the host
         type: ssh
-        command: rm -f /tmp/clautomatic-ssh-users.list /tmp/clautomatic-provision-users.sh /tmp/clautomatic-admin-sudoers /tmp/clautomatic-sshd-hardening.conf
+        command: rm -f /tmp/clautomatic-admin-sudoers /tmp/clautomatic-sshd-hardening.conf
         assert:
           exitCode: 0

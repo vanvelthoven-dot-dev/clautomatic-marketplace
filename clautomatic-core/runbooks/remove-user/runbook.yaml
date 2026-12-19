@@ -1,0 +1,32 @@
+schemaVersion: 1
+id: remove-user
+name: Remove user
+description: >-
+  Removes a user account (including its home directory) from the host. Do not
+  remove the loaded configuration user (`var.user.name`) — that is the account
+  used to connect. Skipped silently when the account does not exist.
+category: maintenance
+inputs:
+  - name: username
+    type: string
+    required: true
+    description: Login name of the account to remove.
+tasks:
+  - id: remove-user
+    name: Remove the user account and its home directory
+    type: ssh
+    runAsRoot: true
+    command: userdel -r '{{ var.username }}'
+    when:
+      command: id '{{ var.username }}' >/dev/null 2>&1
+      exitCode: 0
+    assert:
+      exitCode: 0
+
+  - id: verify-removed
+    name: Verify the account no longer exists
+    type: ssh
+    runAsRoot: true
+    command: '! id ''{{ var.username }}'' >/dev/null 2>&1'
+    assert:
+      exitCode: 0

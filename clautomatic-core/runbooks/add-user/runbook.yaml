@@ -1,0 +1,62 @@
+schemaVersion: 1
+id: add-user
+name: Add user
+description: >-
+  Adds a user account to the host with an initial random password. The initial
+  password is printed in the run output and must be shared with the new user.
+  The password is expired immediately (`chage -d 0`), so the account is locked
+  for password login until the new user sets their own password (for example
+  with the reset-password runbook) on first login.
+category: maintenance
+inputs:
+  - name: username
+    type: string
+    required: true
+    description: Login name of the new account.
+tasks:
+  - id: create-user
+    name: Create the user account
+    type: ssh
+    runAsRoot: true
+    command: >-
+      id '{{ var.username }}' >/dev/null 2>&1
+      || useradd -m -s /bin/bash '{{ var.username }}'
+    assert:
+      exitCode: 0
+
+  - id: generate-initial-password
+    name: Generate the initial random password (shown in the run output)
+    type: ssh
+    command: openssl rand -base64 18 | tr -d '\n'
+    register: initial_password
+    assert:
+      exitCode: 0
+
+  - id: set-initial-password
+    name: Set the initial password on the new account
+    type: ssh
+    runAsRoot: true
+    env:
+      CLAUTOMATIC_INITIAL_PASSWORD: '{{ results.initial_password.stdout }}'
+    command: printf '%s:%s' '{{ var.username }}' "$CLAUTOMATIC_INITIAL_PASSWORD" | chpasswd
+    assert:
+      exitCode: 0
+
+  - id: expire-password
+    name: Expire the password so it must be reset on first login
+    type: ssh
+    runAsRoot: true
+    command: chage -d 0 '{{ var.username }}'
+    assert:
+      exitCode: 0
+
+  - id: verify-user
+    name: Verify the account exists with an expired password
+    type: ssh
+    runAsRoot: true
+    command: >-
+      id '{{ var.username }}' >/dev/null 2>&1
+      && passwd -S '{{ var.username }}' | awk '{print $2}' | grep -qx P
+      && chage -l '{{ var.username }}' | grep -q 'Jan 01, 1970'
+    assert:
+      exitCode: 0

@@ -1,0 +1,36 @@
+schemaVersion: 1
+id: reset-password
+name: Reset user password
+description: >-
+  Resets the password of the loaded configuration user (`var.user.name`) on the
+  host to the decrypted credential password. Use when the password on the
+  server no longer matches the loaded configuration (sudo failures). The
+  password is passed as the sensitive `user_password` input, resolved
+  automatically from the applicable credential; it never appears in output.
+category: maintenance
+inputs:
+  - name: user_password
+    type: string
+    required: true
+    sensitive: true
+    description: >-
+      New password for the configured user. Resolved automatically from the
+      applicable credential in the loaded configuration.
+tasks:
+  - id: reset-password
+    name: Set the user's password (also unlocks the account)
+    type: ssh
+    runAsRoot: true
+    env:
+      CLAUTOMATIC_USER_PASSWORD: '{{ var.user_password }}'
+    command: printf '%s:%s' '{{ var.user.name }}' "$CLAUTOMATIC_USER_PASSWORD" | chpasswd
+    assert:
+      exitCode: 0
+
+  - id: verify-password
+    name: Verify the password is set and usable (not locked)
+    type: ssh
+    runAsRoot: true
+    command: passwd -S '{{ var.user.name }}' | awk '{print $2}' | grep -qx P
+    assert:
+      exitCode: 0
