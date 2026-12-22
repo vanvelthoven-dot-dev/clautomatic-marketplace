@@ -1,6 +1,6 @@
 schemaVersion: 1
-id: clautomatic-demo
-name: Clautomatic Runbook Demo
+id: demo
+name: Demo
 description: >-
   A safe, informational tour of runbook tasks, groups, guards, assertions,
   transfers, rollback, and cleanup. It does not install software.

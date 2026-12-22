@@ -28,7 +28,6 @@ installed:
     - vibe
 sandbox:
   configured: true
-  start: sbx run --detach --name <projectname> --kit ./sandbox/skills --kit
-    ./sandbox/kilo --kit ./sandbox/mistral ./sandbox/pi <projectfolder>
+  start: sbx run --detach --name <projectname> --kit ./.sak/sandbox/kilo --kit ./.sak/sandbox/mistral ./.sak/sandbox/pi <projectfolder>
   run: sbx run --name <projectname>
   stop: sbx stop <projectname>
